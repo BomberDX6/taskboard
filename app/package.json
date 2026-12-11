@@ -1,0 +1,22 @@
+{
+  "name": "taskboard-web",
+  "version": "1.0.0",
+  "description": "TaskBoard : gestion de tâches (API REST /api/tasks + page HTML), conteneurisée et déployée sur Kubernetes",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}
