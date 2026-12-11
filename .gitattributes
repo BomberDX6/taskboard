@@ -1,0 +1,10 @@
+# Fins de ligne LF dans le dépôt ET sur le disque, quel que soit le système.
+# Indispensable : un script shell ou un fichier SQL en CRLF (Windows) casse
+# dans les conteneurs Linux.
+* text=auto eol=lf
+
+# Fichiers binaires : jamais modifiés par Git
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary

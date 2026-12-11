@@ -1,0 +1,26 @@
+# --- Dépendances et artefacts ---
+node_modules/
+npm-debug.log*
+coverage/
+.nyc_output/
+
+# --- Secrets : ne JAMAIS versionner (exigence SEC-1) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.local.yaml
+secret.yaml
+k8s/*secret*.yaml
+!k8s/11-secret.example.yaml
+
+# --- IDE et système ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
