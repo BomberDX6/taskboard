@@ -1,0 +1,125 @@
+# TaskBoard : conteneurisation et orchestration d'une application web
+
+TaskBoard est une petite application de gestion de tâches (créer, lister, terminer, supprimer).
+Ce dépôt la **conteneurise avec Docker** puis la **déploie sur Kubernetes** de façon reproductible,
+configurable, sécurisée et résiliente : une application web Node.js à 2 réplicas et une base
+PostgreSQL persistante, dans le namespace `taskboard`.
+
+Ce que le déploiement démontre :
+
+- l'application est accessible depuis le navigateur du poste hôte, **la base de données ne l'est pas** ;
+- on peut supprimer **n'importe quel Pod** : l'application revient seule et **aucune donnée n'est perdue** ;
+- **aucun mot de passe** n'apparaît en clair dans le code, dans Git ou dans les images Docker.
+
+## Avancement du projet
+
+| Partie | Contenu | État |
+|---|---|---|
+| 1 | Initialisation du dépôt et application | terminée |
+| 2 | Conteneurisation (Docker, Compose, CI) | à venir |
+| 3 | Kubernetes : base de données et configuration | à venir |
+| 4 | Kubernetes : application web, exposition, sécurité, recette | à venir |
+
+## Architecture
+
+![Architecture TaskBoard](docs/architecture.png)
+
+| Composant | Objet Kubernetes | Pourquoi ce choix |
+|---|---|---|
+| Base de données PostgreSQL 16 | `StatefulSet` « db » (1 réplica) + PVC `db-data-db-0` (1 Gi) | Composant avec état : identité stable (`db-0`) et volume ré-attaché au Pod recréé |
+| Application web Node.js | `Deployment` « web » (2 réplicas) | Composant sans état : réplicas interchangeables, remplacés automatiquement |
+| Accès à la base | `Service` ClusterIP « db » (+ `db-headless` pour le StatefulSet) | Nom DNS stable `db`, joignable uniquement dans le cluster |
+| Accès à l'application | `Service` NodePort « web » (30080) + `Ingress` (bonus) | Point d'entrée depuis l'extérieur du cluster |
+| Configuration | `ConfigMap` « web-config » + `Secret` « db-credentials » | Séparer le code, la configuration non sensible et le mot de passe |
+| Initialisation | `ConfigMap` « db-init » | Schéma SQL et données d'exemple créés au premier démarrage |
+| Résilience (bonus) | `HorizontalPodAutoscaler`, `PodDisruptionBudget` | 2 à 5 Pods web selon la charge, toujours au moins 1 disponible |
+| Isolation (bonus) | `NetworkPolicy` | Le port 5432 n'est ouvert qu'aux Pods `tier: web` |
+
+Source du schéma : [`docs/architecture.svg`](docs/architecture.svg).
+
+## Arborescence du dépôt
+
+```text
+taskboard/
+|-- app/                          # application Node.js (Express 5 + PostgreSQL)
+|   |-- src/                      # server.js, app.js (routes), db.js (SQL), config.js (variables d'env.)
+|   |-- public/                   # page web : app.js, style.css
+|   |-- test/                     # tests unitaires (node:test + supertest)
+|   |-- package.json, package-lock.json
+|   |-- Dockerfile                # build multi-étapes, utilisateur non-root
+|   `-- .dockerignore
+|-- compose.yaml                  # lancement local (docker compose up)
+|-- .env.example                  # modèle de configuration locale (le vrai .env n'est pas versionné)
+|-- db/init/01-schema.sql         # schéma SQL (Compose) ; même contenu que la ConfigMap db-init
+|-- k8s/
+|   |-- 00-namespace.yaml
+|   |-- 10-configmap.yaml
+|   |-- 11-secret.example.yaml    # modèle, sans vrai mot de passe
+|   |-- 12-db-init-configmap.yaml # script SQL d'initialisation
+|   |-- 20-db-statefulset.yaml    # inclut le volumeClaimTemplate
+|   |-- 21-db-service.yaml        # ClusterIP (+ headless)
+|   |-- 30-web-deployment.yaml
+|   |-- 31-web-service.yaml       # NodePort 30080
+|   |-- 32-web-pdb.yaml           # PodDisruptionBudget
+|   |-- 40-ingress.yaml           # bonus : Ingress HTTP/HTTPS
+|   |-- 50-web-hpa.yaml           # bonus : autoscaling
+|   `-- 60-networkpolicy.yaml     # bonus : isolation réseau
+|-- scripts/                      # déploiement, Secret, image, recette (Bash + PowerShell)
+|-- .github/workflows/ci.yml      # pipeline DevSecOps (tests, build, Trivy, validation k8s)
+|-- docs/
+|   |-- architecture.png
+|   `-- rapport.pdf
+`-- README.md
+```
+
+## L'application
+
+Node.js 24 (Express 5) avec le pilote PostgreSQL `pg`. Une ressource « tâche » : `id`, `titre`,
+`terminee`, `date_creation`.
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `GET` | `/` | Page web ; affiche le **nom du Pod** qui a servi la requête et la version (APP-6) |
+| `GET` | `/healthz` | 200 si le processus fonctionne, **sans interroger la base** (APP-4) |
+| `GET` | `/readyz` | 200 si la base répond, **503** sinon (APP-5) |
+| `GET` | `/api/info` | `{ "pod": ..., "version": ... }` (démonstration de la répartition de charge) |
+| `GET` | `/api/tasks` | Liste des tâches |
+| `POST` | `/api/tasks` | Création : `{ "titre": "..." }` → 201 |
+| `GET` | `/api/tasks/:id` | Lecture (404 si absente) |
+| `PATCH` | `/api/tasks/:id` | Mise à jour partielle : `{ "titre"?: "...", "terminee"?: true }` |
+| `PUT` | `/api/tasks/:id` | Remplacement : `{ "titre": "...", "terminee": false }` |
+| `DELETE` | `/api/tasks/:id` | Suppression → 204 |
+
+**Toute la configuration vient des variables d'environnement (APP-3)** ; l'application refuse de
+démarrer s'il en manque une, plutôt que d'utiliser une valeur cachée dans le code.
+
+| Variable | Exemple | Fournie par (Kubernetes) |
+|---|---|---|
+| `DB_HOST` | `db` | ConfigMap `web-config` (nom du Service) |
+| `DB_PORT` | `5432` | ConfigMap `web-config` |
+| `DB_NAME` | `taskboard` | ConfigMap `web-config` |
+| `DB_USER` | `taskboard` | ConfigMap `web-config` |
+| `DB_PASSWORD` | *(secret)* | Secret `db-credentials` |
+| `APP_PORT` | `3000` | ConfigMap `web-config` |
+
+Sécurité applicative : requêtes SQL paramétrées (pas d'injection SQL), validation des entrées,
+corps JSON limité à 10 ko, en-têtes de sécurité (CSP, `X-Frame-Options`...), aucune pile d'erreur
+renvoyée au client, contenu inséré dans la page avec `textContent` (pas de XSS).
+
+Tests unitaires (sans base de données, un faux dépôt en mémoire remplace PostgreSQL) :
+
+```bash
+cd app
+npm ci
+npm test
+```
+
+## Équipe et répartition du travail
+
+| Partie | Membre | Contenu |
+|---|---|---|
+| 1. Initialisation et application | Membre 1 : `<Prénom Nom>` | Dépôt GitHub, arborescence, application Node.js (APP-1 à APP-6), tests, schéma d'architecture |
+| 2. Conteneurisation | Membre 2 : `<Prénom Nom>` | Dockerfile multi-étapes, `.dockerignore`, Compose, SQL d'initialisation, Trivy, CI (DOC-1 à DOC-7) |
+| 3. Kubernetes : données et configuration | Membre 3 : `<Prénom Nom>` | Namespace, ConfigMaps, modèle de Secret, StatefulSet PostgreSQL, PVC, Services (DB-1 à DB-7, SEC-1) |
+| 4. Kubernetes : application et exposition | Membre 4 : `<Prénom Nom>` | Deployment web, NodePort, PDB, Ingress, HPA, NetworkPolicy, scripts de déploiement, README, rapport (K8S-1 à K8S-9, SEC-2, SEC-3) |
+| 5. Intégration et soutenance | Toute l'équipe (poste hôte) | Déploiement sur cluster vierge, recette T1 à T9, captures, rapport PDF |

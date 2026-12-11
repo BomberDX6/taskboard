@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="990" viewBox="0 0 1600 990" font-family="Inter, 'DejaVu Sans', sans-serif">
+  <!-- Schéma d'architecture TaskBoard (source de docs/architecture.png)
+       Régénérer le PNG : rsvg-convert -w 2400 docs/architecture.svg -o docs/architecture.png
+       (ou ouvrir ce fichier dans un navigateur et faire une capture) -->
+  <defs>
+    <marker id="a-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f6b7a"/></marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f766e"/></marker>
+    <marker id="a-indigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4338ca"/></marker>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7791f"/></marker>
+    <marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b42318"/></marker>
+    <style>
+      .t  { font-size: 15px; font-weight: 700; fill: #1c2230; }
+      .s  { font-size: 12.5px; fill: #3b4452; }
+      .xs { font-size: 11px; fill: #5f6b7a; }
+      .lbl { font-size: 12px; fill: #3b4452; }
+      .mono { font-family: 'DejaVu Sans Mono', monospace; font-size: 11.5px; fill: #3b4452; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="990" fill="#ffffff"/>
+
+  <!-- Titre -->
+  <text x="800" y="44" text-anchor="middle" font-size="24" fill="#1c2230"><tspan font-weight="700">TaskBoard</tspan> : architecture de déploiement Kubernetes</text>
+
+  <!-- ===== Hors du cluster applicatif ===== -->
+  <rect x="690" y="88" width="220" height="62" rx="12" fill="#eef1f5" stroke="#5f6b7a" stroke-width="1.4"/>
+  <text x="800" y="114" text-anchor="middle" class="t">Navigateur</text>
+  <text x="800" y="135" text-anchor="middle" class="s">poste hôte</text>
+
+  <rect x="1160" y="72" width="380" height="100" rx="12" fill="none" stroke="#b8c0cc" stroke-dasharray="6 5"/>
+  <text x="1175" y="92" class="xs">namespace ingress-nginx (addon minikube)</text>
+  <rect x="1215" y="102" width="270" height="52" rx="10" fill="#f6f7f9" stroke="#8a94a3" stroke-width="1.3"/>
+  <text x="1350" y="133" text-anchor="middle" class="t" font-size="14">Contrôleur Ingress NGINX</text>
+
+  <!-- ===== Namespace taskboard ===== -->
+  <rect x="40" y="200" width="1520" height="690" rx="18" fill="#fbfbfc" stroke="#1c2230" stroke-width="1.8"/>
+  <text x="64" y="230" font-size="17" font-weight="700" fill="#1c2230">namespace : taskboard</text>
+  <text x="270" y="230" class="xs">labels app: taskboard · tier: web | db   ·   Pod Security : baseline   ·   NetworkPolicy : refus par défaut</text>
+
+  <!-- Service web -->
+  <rect x="640" y="250" width="320" height="58" rx="10" fill="#d7efec" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="800" y="274" text-anchor="middle" class="t">Service « web »</text>
+  <text x="800" y="295" text-anchor="middle" class="s">NodePort 30080 → port 3000</text>
+
+  <!-- Deployment web -->
+  <rect x="520" y="322" width="560" height="198" rx="14" fill="#f1faf9" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="800" y="342" text-anchor="middle" class="t" fill="#0b5c56">Deployment « web »</text>
+  <text x="800" y="360" text-anchor="middle" class="xs">2 réplicas · RollingUpdate</text>
+  <rect x="545" y="378" width="245" height="120" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="667" y="403" text-anchor="middle" class="t" font-size="14">Pod web #1</text>
+  <text x="667" y="424" text-anchor="middle" class="mono">taskboard-web:1.0.0</text>
+  <text x="667" y="444" text-anchor="middle" class="xs">utilisateur 1000 · FS lecture seule</text>
+  <text x="667" y="463" text-anchor="middle" class="xs">liveness /healthz · readiness /readyz</text>
+  <text x="667" y="482" text-anchor="middle" class="xs">100m–500m CPU · 96–256 Mi</text>
+  <rect x="810" y="378" width="245" height="120" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="932" y="403" text-anchor="middle" class="t" font-size="14">Pod web #2</text>
+  <text x="932" y="424" text-anchor="middle" class="mono">taskboard-web:1.0.0</text>
+  <text x="932" y="444" text-anchor="middle" class="xs">utilisateur 1000 · FS lecture seule</text>
+  <text x="932" y="463" text-anchor="middle" class="xs">liveness /healthz · readiness /readyz</text>
+  <text x="932" y="482" text-anchor="middle" class="xs">100m–500m CPU · 96–256 Mi</text>
+
+  <!-- Service db -->
+  <rect x="640" y="585" width="320" height="58" rx="10" fill="#e4e3fb" stroke="#4338ca" stroke-width="1.6"/>
+  <text x="800" y="609" text-anchor="middle" class="t">Service « db »</text>
+  <text x="800" y="630" text-anchor="middle" class="s">ClusterIP · 5432 · aucun NodePort</text>
+
+  <!-- StatefulSet db -->
+  <rect x="520" y="690" width="470" height="160" rx="14" fill="#f5f4ff" stroke="#4338ca" stroke-width="1.6"/>
+  <text x="540" y="713" class="t" fill="#312e81">StatefulSet « db »</text>
+  <text x="540" y="740" class="xs">1 réplica</text><text x="540" y="757" class="xs">Service headless</text><text x="540" y="774" class="xs">db-headless</text>
+  <rect x="640" y="730" width="320" height="100" rx="10" fill="#ffffff" stroke="#4338ca" stroke-width="1.3"/>
+  <text x="800" y="755" text-anchor="middle" class="t" font-size="14">Pod db-0</text>
+  <text x="800" y="776" text-anchor="middle" class="mono">postgres:16.16-alpine</text>
+  <text x="800" y="796" text-anchor="middle" class="xs">readiness / liveness : pg_isready</text>
+  <text x="800" y="815" text-anchor="middle" class="xs">100m–500m CPU · 128–512 Mi</text>
+
+  <!-- Colonne gauche : configuration -->
+  <path d="M70,330 h300 l20,20 v62 h-320 z" fill="#fff4dc" stroke="#b7791f" stroke-width="1.4"/>
+  <path d="M370,330 v20 h20" fill="none" stroke="#b7791f" stroke-width="1.2"/>
+  <text x="85" y="356" class="t" font-size="14">ConfigMap « web-config »</text>
+  <text x="85" y="378" class="mono">DB_HOST=db  DB_PORT=5432</text>
+  <text x="85" y="398" class="mono">DB_NAME  DB_USER  APP_PORT</text>
+
+  <path d="M130,445 h240 l20,20 v52 h-260 z" fill="#fde8e6" stroke="#b42318" stroke-width="1.4"/>
+  <path d="M370,445 v20 h20" fill="none" stroke="#b42318" stroke-width="1.2"/>
+  <text x="145" y="471" class="t" font-size="14">Secret « db-credentials »</text>
+  <text x="145" y="493" class="s">DB_PASSWORD</text>
+  <text x="145" y="510" class="xs">créé hors Git (kubectl create secret)</text>
+
+  <!-- Colonne droite : bonus et stockage -->
+  <rect x="1180" y="250" width="340" height="70" rx="10" fill="#f6f7f9" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="7 5"/>
+  <text x="1350" y="274" text-anchor="middle" class="t" font-size="14">Ingress « web »  <tspan class="xs" font-weight="400">(bonus)</tspan></text>
+  <text x="1350" y="294" text-anchor="middle" class="s">taskboard.local · HTTP + HTTPS</text>
+  <text x="1350" y="311" text-anchor="middle" class="xs">certificat auto-signé : Secret taskboard-tls</text>
+
+  <rect x="1180" y="355" width="340" height="52" rx="10" fill="#f6f7f9" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="7 5"/>
+  <text x="1350" y="377" text-anchor="middle" class="t" font-size="14">HPA « web »  <tspan class="xs" font-weight="400">(bonus)</tspan></text>
+  <text x="1350" y="397" text-anchor="middle" class="s">2 à 5 Pods · cible CPU 70 %</text>
+
+  <rect x="1180" y="440" width="340" height="52" rx="10" fill="#f6f7f9" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="7 5"/>
+  <text x="1350" y="462" text-anchor="middle" class="t" font-size="14">PodDisruptionBudget « web »</text>
+  <text x="1350" y="482" text-anchor="middle" class="s">au moins 1 Pod disponible</text>
+
+  <rect x="1180" y="560" width="340" height="88" rx="10" fill="#f6f7f9" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="7 5"/>
+  <text x="1350" y="584" text-anchor="middle" class="t" font-size="14">NetworkPolicy  <tspan class="xs" font-weight="400">(bonus, CNI Calico)</tspan></text>
+  <text x="1350" y="606" text-anchor="middle" class="s">port 5432 de la base ouvert</text>
+  <text x="1350" y="625" text-anchor="middle" class="s">uniquement aux Pods tier: web</text>
+  <text x="1350" y="641" text-anchor="middle" class="xs">tout autre trafic entrant refusé</text>
+
+  <path d="M1180,690 h300 l20,20 v42 h-320 z" fill="#fff4dc" stroke="#b7791f" stroke-width="1.4"/>
+  <path d="M1480,690 v20 h20" fill="none" stroke="#b7791f" stroke-width="1.2"/>
+  <text x="1195" y="715" class="t" font-size="14">ConfigMap « db-init »</text>
+  <text x="1195" y="737" class="mono">01-schema.sql (table taches)</text>
+
+  <!-- PVC (cylindre) -->
+  <path d="M1200,785 v50 a150,14 0 0 0 300,0 v-50" fill="#e4e3fb" stroke="#4338ca" stroke-width="1.4"/>
+  <ellipse cx="1350" cy="785" rx="150" ry="14" fill="#efeefe" stroke="#4338ca" stroke-width="1.4"/>
+  <text x="1350" y="822" text-anchor="middle" class="t" font-size="14">PVC « db-data-db-0 »</text>
+  <text x="1350" y="842" text-anchor="middle" class="s">1 Gi · ReadWriteOnce</text>
+
+  <!-- ===== Flèches ===== -->
+  <!-- Navigateur -> NodePort -->
+  <line x1="800" y1="150" x2="800" y2="246" stroke="#0f766e" stroke-width="2" marker-end="url(#a-teal)"/>
+  <text x="812" y="172" class="lbl" fill="#0b5c56">http://&lt;IP du nœud&gt;:30080</text>
+  <text x="812" y="188" class="xs">minikube service web -n taskboard</text>
+  <!-- Navigateur -> Ingress -->
+  <line x1="910" y1="119" x2="1211" y2="125" stroke="#5f6b7a" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#a-grey)"/>
+  <text x="960" y="110" class="lbl">http(s)://taskboard.local</text>
+  <line x1="1350" y1="154" x2="1350" y2="246" stroke="#5f6b7a" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#a-grey)"/>
+  <line x1="1180" y1="280" x2="964" y2="280" stroke="#5f6b7a" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#a-grey)"/>
+
+  <!-- Service web -> Pods -->
+  <line x1="667" y1="308" x2="667" y2="374" stroke="#0f766e" stroke-width="1.8" marker-end="url(#a-teal)"/>
+  <line x1="932" y1="308" x2="932" y2="374" stroke="#0f766e" stroke-width="1.8" marker-end="url(#a-teal)"/>
+
+  <!-- Config -> web -->
+  <line x1="390" y1="372" x2="516" y2="372" stroke="#b7791f" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a-amber)"/>
+  <text x="402" y="364" class="lbl" fill="#8a5a12">envFrom</text>
+  <line x1="390" y1="482" x2="516" y2="482" stroke="#b42318" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a-red)"/>
+  <text x="400" y="474" class="lbl" fill="#8f1d14">secretKeyRef</text>
+
+  <!-- Config -> db -->
+  <polyline points="95,412 95,760 516,760" fill="none" stroke="#b7791f" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a-amber)"/>
+  <text x="110" y="752" class="lbl" fill="#8a5a12">POSTGRES_DB / POSTGRES_USER</text>
+  <polyline points="360,517 360,805 516,805" fill="none" stroke="#b42318" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a-red)"/>
+  <text x="375" y="797" class="lbl" fill="#8f1d14">POSTGRES_PASSWORD</text>
+
+  <!-- Pods web -> Service db -->
+  <line x1="667" y1="498" x2="740" y2="581" stroke="#4338ca" stroke-width="1.8" marker-end="url(#a-indigo)"/>
+  <line x1="932" y1="498" x2="860" y2="581" stroke="#4338ca" stroke-width="1.8" marker-end="url(#a-indigo)"/>
+  <text x="815" y="555" class="lbl" fill="#312e81" text-anchor="middle">db:5432 (DNS interne)</text>
+  <!-- Service db -> Pod db-0 -->
+  <line x1="800" y1="643" x2="800" y2="726" stroke="#4338ca" stroke-width="1.8" marker-end="url(#a-indigo)"/>
+
+  <!-- Bonus -> cibles -->
+  <line x1="1180" y1="381" x2="1084" y2="381" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="2 4" marker-end="url(#a-grey)"/>
+  <line x1="1180" y1="466" x2="1084" y2="466" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="2 4" marker-end="url(#a-grey)"/>
+  <line x1="1180" y1="604" x2="964" y2="612" stroke="#8a94a3" stroke-width="1.3" stroke-dasharray="2 4" marker-end="url(#a-grey)"/>
+
+  <!-- db-init et PVC -> db-0 -->
+  <line x1="1180" y1="722" x2="964" y2="760" stroke="#b7791f" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a-amber)"/>
+  <text x="1000" y="782" class="mono" font-size="10.5" fill="#8a5a12">/docker-entrypoint-initdb.d</text>
+  <line x1="1196" y1="812" x2="964" y2="800" stroke="#4338ca" stroke-width="1.8" marker-start="url(#a-indigo)" marker-end="url(#a-indigo)"/>
+  <text x="1000" y="832" class="mono" font-size="10.5" fill="#312e81">/var/lib/postgresql/data</text>
+
+  <!-- Légende -->
+  <g transform="translate(40,915)">
+    <rect x="0" y="0" width="16" height="16" rx="3" fill="#d7efec" stroke="#0f766e"/><text x="24" y="13" class="s">tier web (sans état)</text>
+    <rect x="190" y="0" width="16" height="16" rx="3" fill="#e4e3fb" stroke="#4338ca"/><text x="214" y="13" class="s">tier db (avec état)</text>
+    <rect x="370" y="0" width="16" height="16" rx="3" fill="#fff4dc" stroke="#b7791f"/><text x="394" y="13" class="s">configuration (ConfigMap)</text>
+    <rect x="590" y="0" width="16" height="16" rx="3" fill="#fde8e6" stroke="#b42318"/><text x="614" y="13" class="s">donnée sensible (Secret)</text>
+    <rect x="800" y="0" width="16" height="16" rx="3" fill="#f6f7f9" stroke="#8a94a3" stroke-dasharray="3 2"/><text x="824" y="13" class="s">bonus / résilience</text>
+    <line x1="990" y1="8" x2="1030" y2="8" stroke="#5f6b7a" stroke-width="1.5" stroke-dasharray="6 4"/><text x="1040" y="13" class="s">injection / référence</text>
+    <line x1="1200" y1="8" x2="1240" y2="8" stroke="#5f6b7a" stroke-width="2" marker-end="url(#a-grey)"/><text x="1250" y="13" class="s">trafic réseau</text>
+  </g>
+</svg>
