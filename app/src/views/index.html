@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskBoard</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✓</span>
+      <h1>TaskBoard</h1>
+    </div>
+    <p class="served-by">
+      Servi par le Pod <code id="pod-name">{{HOSTNAME}}</code>
+      <span class="version">v{{VERSION}}</span>
+    </p>
+  </header>
+
+  <main class="container">
+    <form id="new-task" class="new-task" autocomplete="off">
+      <label for="titre" class="visually-hidden">Titre de la nouvelle tâche</label>
+      <input id="titre" name="titre" type="text" maxlength="200" placeholder="Ajouter une tâche…" required>
+      <button type="submit">Ajouter</button>
+    </form>
+
+    <p id="status" class="status" role="status" hidden></p>
+
+    <section aria-labelledby="list-title">
+      <div class="list-header">
+        <h2 id="list-title">Tâches</h2>
+        <span id="counter" class="counter"></span>
+      </div>
+      <ul id="tasks" class="tasks"></ul>
+      <p id="empty" class="empty" hidden>Aucune tâche pour l'instant. Ajoutez-en une ci-dessus.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Rafraîchissez la page : le nom du Pod change selon le réplica qui a répondu.
+  </footer>
+</body>
+</html>
