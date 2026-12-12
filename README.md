@@ -16,7 +16,7 @@ Ce que le déploiement démontre :
 | Partie | Contenu | État |
 |---|---|---|
 | 1 | Initialisation du dépôt et application | terminée |
-| 2 | Conteneurisation (Docker, Compose, CI) | à venir |
+| 2 | Conteneurisation (Docker, Compose, CI) | terminée |
 | 3 | Kubernetes : base de données et configuration | à venir |
 | 4 | Kubernetes : application web, exposition, sécurité, recette | à venir |
 
@@ -113,6 +113,64 @@ cd app
 npm ci
 npm test
 ```
+
+## Conteneurisation (Docker)
+
+### L'image `taskboard-web`
+
+Le [`Dockerfile`](app/Dockerfile) est **multi-étapes** :
+
+| Étape | Contenu | Dans l'image finale ? |
+|---|---|---|
+| `deps` | `npm ci --omit=dev --ignore-scripts` : dépendances de production | oui (`node_modules` seul) |
+| `test` | dépendances de développement + `npm test` | **non** |
+| `runtime` | `node:24.24.0-alpine3.25`, sans npm/npx/yarn/corepack, code en lecture seule, `USER 1000:1000` | c'est l'image finale |
+
+- Image de base officielle légère, **version figée** (pas de `latest`) (DOC-1).
+- Outils de build et dépendances de développement absents de l'image finale (DOC-2).
+- Exécution avec l'utilisateur non-root `node` (uid 1000), en notation numérique pour que Kubernetes puisse vérifier `runAsNonRoot` (DOC-3).
+- [`.dockerignore`](app/.dockerignore) : `node_modules`, `.git`, `.env`, clés, fichiers de secrets... ne sont jamais envoyés au build (DOC-4).
+- Image versionnée `taskboard-web:1.0.0` et chargée dans le cluster (DOC-5).
+
+```bash
+docker build -t taskboard-web:1.0.0 app/                 # image finale
+docker build --target test app/                          # exécute les tests dans Docker
+docker build --build-arg APP_VERSION=1.1.0 -t taskboard-web:1.1.0 app/   # nouvelle version (T9)
+docker image inspect -f '{{.Config.User}}' taskboard-web:1.0.0          # -> 1000:1000
+```
+
+Ou avec le script, qui charge aussi l'image dans minikube / kind : `bash scripts/build-image.sh 1.0.0`
+(PowerShell : `.\scripts\build-image.ps1 -Version 1.0.0`).
+
+### Lancement local avec Docker Compose (DOC-6)
+
+```bash
+cp .env.example .env        # PowerShell : Copy-Item .env.example .env
+# éditer .env et renseigner DB_PASSWORD (obligatoire)
+docker compose up --build
+```
+
+Application sur <http://localhost:8080>. La base n'a **aucun port publié** : seule l'application
+la joint, par le réseau interne de Compose. Arrêt : `docker compose down` (ajouter `-v` pour
+effacer les données).
+
+### Analyse de vulnérabilités (bonus DOC-7)
+
+```bash
+bash scripts/scan-image.sh 1.0.0        # PowerShell : .\scripts\scan-image.ps1 -Version 1.0.0
+```
+
+Trivy tourne dans un conteneur (rien à installer) et écrit ses rapports dans `docs/securite/`.
+Constat principal : l'image de base `node:24.24.0-alpine3.25` contient des vulnérabilités HIGH
+**dans npm** (paquets `tar`, `glob`, `minimatch`) ; npm étant supprimé de l'étape finale,
+l'image `taskboard-web` n'en contient plus. Analyse détaillée dans le rapport.
+
+### Intégration continue
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) s'exécute à chaque push : tests unitaires et
+`npm audit`, build multi-étapes, vérification de l'utilisateur non-root et de l'absence de mot de
+passe dans l'image, Trivy (image, secrets du dépôt, configuration), validation des manifestes
+Kubernetes avec kubeconform.
 
 ## Équipe et répartition du travail
 
