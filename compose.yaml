@@ -1,0 +1,61 @@
+# =============================================================================
+# Lancement LOCAL pour le développement (exigence DOC-6)
+#
+#   1. cp .env.example .env        puis renseigner DB_PASSWORD dans .env
+#   2. docker compose up --build
+#   3. ouvrir http://localhost:8080
+#
+# Arrêt : docker compose down        (ajouter -v pour effacer les données)
+# Le fichier .env est ignoré par Git : aucun mot de passe n'est versionné.
+# =============================================================================
+name: taskboard
+
+services:
+  db:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-taskboard}
+      POSTGRES_USER: ${DB_USER:-taskboard}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant - copiez .env.example vers .env et renseignez un mot de passe}
+      # Sous-dossier dédié : évite les erreurs initdb si le volume contient déjà des fichiers
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # Volontairement AUCUN "ports:" : la base n'est pas joignable depuis le poste,
+    # seulement par le service "web" sur le réseau interne (comme le Service ClusterIP).
+
+  web:
+    build:
+      context: ./app
+    image: taskboard-web:1.0.0
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-taskboard}
+      DB_USER: ${DB_USER:-taskboard}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant - copiez .env.example vers .env et renseignez un mot de passe}
+      APP_PORT: "3000"
+    ports:
+      - "${WEB_PORT:-8080}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Durcissement équivalent au securityContext Kubernetes
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  db-data:
