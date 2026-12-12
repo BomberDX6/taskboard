@@ -1,0 +1,33 @@
+# Fichiers JAMAIS envoyés au démon Docker lors du build (DOC-4).
+# Objectifs : aucun secret dans l'image, build rapide et reproductible.
+
+# Dépendances installées localement (réinstallées proprement par npm ci)
+node_modules
+npm-debug.log*
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Secrets et configuration locale
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*secret*.yaml
+*.local.yaml
+
+# Outils, IDE, système
+coverage
+.nyc_output
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Fichiers inutiles dans l'image
+Dockerfile
+.dockerignore
+*.md
