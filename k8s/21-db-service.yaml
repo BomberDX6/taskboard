@@ -1,0 +1,45 @@
+# =============================================================================
+# Accès à la base : UNIQUEMENT depuis l'intérieur du cluster (DB-6, T7)
+# =============================================================================
+
+# Service ClusterIP "db" : nom DNS stable utilisé par l'application (DB_HOST=db).
+# Type ClusterIP = adresse virtuelle interne, AUCUN NodePort : la base n'est
+# jamais joignable depuis le poste hôte.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: db
+spec:
+  type: ClusterIP
+  selector:
+    app: taskboard
+    tier: db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+# Service "headless" (clusterIP: None) exigé par le StatefulSet : il donne au
+# Pod son nom DNS stable db-0.db-headless.taskboard.svc.cluster.local.
+# Également interne au cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db-headless
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: db
+spec:
+  clusterIP: None
+  selector:
+    app: taskboard
+    tier: db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

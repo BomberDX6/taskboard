@@ -1,0 +1,141 @@
+# =============================================================================
+# Base de données PostgreSQL : StatefulSet à 1 réplica (DB-1, DB-2, DB-4, DB-7)
+#
+# Pourquoi un StatefulSet (et pas un Deployment) ?
+#   - identité stable : le Pod s'appelle toujours "db-0" ;
+#   - volume attaché à cette identité : le PVC "db-data-db-0" est créé par le
+#     volumeClaimTemplate et RÉ-ATTACHÉ au nouveau Pod db-0 s'il est supprimé
+#     (scénario T4) : aucune donnée perdue ;
+#   - le PVC n'est pas supprimé avec le StatefulSet (protection des données).
+# =============================================================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: db
+spec:
+  # Service "headless" qui donne au Pod un nom DNS stable :
+  # db-0.db-headless.taskboard.svc.cluster.local
+  serviceName: db-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: taskboard
+      tier: db
+  template:
+    metadata:
+      labels:
+        app: taskboard
+        tier: db
+    spec:
+      # La base n'a pas besoin de parler à l'API Kubernetes : pas de jeton monté.
+      automountServiceAccountToken: false
+      # Laisse le temps à PostgreSQL de s'arrêter proprement (checkpoint).
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          # Image officielle, version précise (DB-1)
+          image: postgres:16.16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            # Nom de la base et utilisateur : ConfigMap (DB-3)
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: DB_NAME
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: DB_USER
+            # Mot de passe : Secret (DB-3)
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: DB_PASSWORD
+            # Données dans un sous-dossier du volume : initdb exige un dossier
+            # vide, or certains volumes contiennent "lost+found" à la racine.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            # Répertoire de données du SGBD sur le PVC (DB-4)
+            - name: db-data
+              mountPath: /var/lib/postgresql/data
+            # Script SQL d'initialisation fourni par la ConfigMap (DB-5)
+            - name: db-init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+            # Seuls emplacements inscriptibles hors données (racine en lecture seule)
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+          # Prête uniquement quand PostgreSQL accepte les connexions TCP (DB-7).
+          # Pendant l'initialisation, l'image n'écoute que sur le socket local :
+          # le Pod reste "non prêt" tant que le schéma n'est pas créé.
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -h 127.0.0.1 -p 5432"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Redémarre le conteneur si PostgreSQL ne répond plus du tout.
+          # Socket local + délais larges : ne tue jamais une initialisation en cours.
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            # L'entrypoint officiel démarre en root uniquement pour préparer le
+            # volume, puis bascule définitivement sur l'utilisateur "postgres"
+            # (uid 70). Aucune élévation de privilèges n'est possible ensuite.
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            # Toutes les capabilities retirées, sauf les 5 utilisées au démarrage
+            # par l'entrypoint (chown du volume, changement d'utilisateur).
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+      volumes:
+        - name: db-init
+          configMap:
+            name: db-init
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+  # Un PVC de 1 Gi par réplica, nommé db-data-db-0 (DB-4)
+  volumeClaimTemplates:
+    - metadata:
+        name: db-data
+        labels:
+          app: taskboard
+          tier: db
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
