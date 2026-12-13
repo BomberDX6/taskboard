@@ -17,7 +17,7 @@ Ce que le déploiement démontre :
 |---|---|---|
 | 1 | Initialisation du dépôt et application | terminée |
 | 2 | Conteneurisation (Docker, Compose, CI) | terminée |
-| 3 | Kubernetes : base de données et configuration | à venir |
+| 3 | Kubernetes : base de données et configuration | terminée |
 | 4 | Kubernetes : application web, exposition, sécurité, recette | à venir |
 
 ## Architecture
@@ -171,6 +171,49 @@ l'image `taskboard-web` n'en contient plus. Analyse détaillée dans le rapport.
 `npm audit`, build multi-étapes, vérification de l'utilisateur non-root et de l'absence de mot de
 passe dans l'image, Trivy (image, secrets du dépôt, configuration), validation des manifestes
 Kubernetes avec kubeconform.
+
+## Manifestes Kubernetes
+
+| Fichier | Contenu | Exigences |
+|---|---|---|
+| `00-namespace.yaml` | Namespace `taskboard` (Pod Security « baseline ») | K8S-1 |
+| `10-configmap.yaml` | ConfigMap `web-config` : `DB_HOST=db`, port, nom de base, utilisateur, port applicatif | K8S-3, DB-3 |
+| `11-secret.example.yaml` | **Modèle** du Secret, entièrement commenté (voir ci-dessous) | SEC-1 |
+| `12-db-init-configmap.yaml` | ConfigMap `db-init` : script SQL monté dans `/docker-entrypoint-initdb.d` | DB-5 |
+| `20-db-statefulset.yaml` | StatefulSet PostgreSQL 16 + volumeClaimTemplate 1 Gi, sondes `pg_isready` | DB-1, 2, 4, 7 |
+| `21-db-service.yaml` | Service ClusterIP `db` + Service headless `db-headless` | DB-6 |
+
+Tous les objets portent les labels `app: taskboard` et `tier: web` ou `tier: db` (K8S-1).
+
+### Pourquoi le modèle de Secret est-il commenté ?
+
+`kubectl apply -f k8s/` applique **tous** les fichiers YAML du dossier. Si le modèle contenait un
+objet Secret valide, chaque `apply` remplacerait le vrai mot de passe par la valeur d'exemple.
+Le modèle est donc entièrement commenté : `kubectl` l'ignore, et le vrai Secret est créé à part,
+sans jamais toucher Git :
+
+```bash
+kubectl create secret generic db-credentials -n taskboard --from-literal=DB_PASSWORD='<mot-de-passe-fort>'
+# ou, avec un mot de passe aléatoire de 32 caractères :
+bash scripts/create-secret.sh           # PowerShell : .\scripts\create-secret.ps1
+```
+
+### Le script SQL existe en deux exemplaires
+
+`db/init/01-schema.sql` (Docker Compose) et la ConfigMap `db-init` (Kubernetes) doivent rester
+identiques : `bash scripts/check-db-init-sync.sh` le vérifie (lancé aussi par la CI).
+
+### Tester la base seule sur Kubernetes
+
+```bash
+minikube start --cni=calico
+kubectl apply -f k8s/00-namespace.yaml
+bash scripts/create-secret.sh
+kubectl apply -f k8s/
+kubectl rollout status statefulset/db -n taskboard
+kubectl exec -n taskboard db-0 -- psql -U taskboard -d taskboard -c 'SELECT * FROM taches;'
+kubectl get svc,pvc -n taskboard        # db : ClusterIP, aucun NodePort ; PVC Bound
+```
 
 ## Équipe et répartition du travail
 
