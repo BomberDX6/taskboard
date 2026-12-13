@@ -1,0 +1,24 @@
+# =============================================================================
+# Configuration NON sensible de l'application (K8S-3, DB-3).
+# Le mot de passe n'est PAS ici : il est dans le Secret "db-credentials".
+#
+# DB_NAME et DB_USER sont aussi lus par le StatefulSet PostgreSQL
+# (POSTGRES_DB / POSTGRES_USER) : une seule source de vérité, impossible
+# d'avoir une application et une base configurées différemment.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+data:
+  # Nom du Service ClusterIP de la base, résolu par le DNS interne du cluster
+  # (nom complet : db.taskboard.svc.cluster.local).
+  DB_HOST: "db"
+  DB_PORT: "5432"
+  DB_NAME: "taskboard"
+  DB_USER: "taskboard"
+  APP_PORT: "3000"

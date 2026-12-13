@@ -1,0 +1,16 @@
+# =============================================================================
+# Namespace dédié : tous les objets du projet y sont créés (K8S-1).
+# Supprimer ce namespace supprime TOUT le déploiement, données comprises
+# (procédure de nettoyage du README).
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskboard
+  labels:
+    app: taskboard
+    # Pod Security Admission : refuse les Pods dangereux (privileged, hostPath,
+    # hostNetwork, ajout de capabilities...). Le conteneur web respecte même le
+    # niveau "restricted" ; PostgreSQL démarre en root puis bascule sur
+    # l'utilisateur postgres (comportement de l'image officielle) : "baseline".
+    pod-security.kubernetes.io/enforce: baseline
