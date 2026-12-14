@@ -1,0 +1,44 @@
+# =============================================================================
+# BONUS K8S-8 : exposition par un Ingress (contrôleur NGINX) avec nom d'hôte
+#
+#   Prérequis : minikube addons enable ingress
+#               + ligne "<IP> taskboard.local" dans le fichier hosts du poste
+#               (voir README : l'IP dépend du système et du driver minikube)
+#   Accès     : http://taskboard.local    et    https://taskboard.local
+#
+# HTTPS : certificat auto-signé stocké dans le Secret TLS "taskboard-tls",
+# créé par scripts/deploy.sh (jamais versionné, la clé privée est un secret).
+# Sans ce Secret, NGINX sert son certificat par défaut : l'Ingress fonctionne
+# quand même en HTTP.
+#
+# Sans contrôleur Ingress dans le cluster, cet objet est simplement ignoré :
+# le NodePort 30080 reste le point d'entrée principal.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+  annotations:
+    # HTTP reste disponible pour la démonstration (pas de redirection forcée)
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - taskboard.local
+      secretName: taskboard-tls
+  rules:
+    - host: taskboard.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http

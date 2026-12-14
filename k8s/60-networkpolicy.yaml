@@ -1,0 +1,70 @@
+# =============================================================================
+# BONUS SEC-3 : isolation réseau (NetworkPolicy)
+#
+#   Prérequis : un plugin réseau qui applique les NetworkPolicy, par exemple
+#               minikube start --cni=calico
+#   (sans ce plugin, ces objets sont acceptés mais sans effet)
+#
+# 1. Par défaut, aucun Pod du namespace n'accepte de connexion entrante.
+# 2. Les Pods web acceptent le trafic HTTP (port 3000) : NodePort, Ingress.
+# 3. Le port 5432 de la base n'est ouvert QU'AUX Pods portant le label tier: web.
+#
+# Les sondes ne sont pas concernées : celles de la base sont des commandes
+# exécutées dans le conteneur, celles du web visent le port 3000 autorisé.
+# Test : voir le scénario "NetworkPolicy" du README.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: taskboard
+  labels:
+    app: taskboard
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-allow-http
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  podSelector:
+    matchLabels:
+      app: taskboard
+      tier: web
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-allow-from-web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: db
+spec:
+  podSelector:
+    matchLabels:
+      app: taskboard
+      tier: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              tier: web
+      ports:
+        - protocol: TCP
+          port: 5432

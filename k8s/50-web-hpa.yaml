@@ -1,0 +1,36 @@
+# =============================================================================
+# BONUS K8S-9 : mise à l'échelle automatique de l'application web
+#
+#   Prérequis : minikube addons enable metrics-server
+#   Suivi     : kubectl get hpa -n taskboard --watch
+#
+# Entre 2 et 5 Pods web, pour viser 70 % d'utilisation CPU par rapport aux
+# "requests" (100m). Le minimum de 2 respecte l'exigence K8S-2.
+# Sans metrics-server, l'HPA affiche "<unknown>" et ne change rien.
+# =============================================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      # Attend 60 s de charge basse avant de retirer des Pods (évite le yo-yo)
+      stabilizationWindowSeconds: 60
