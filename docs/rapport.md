@@ -4,13 +4,8 @@
 
 Module Docker & Kubernetes · Rendu du 15 décembre 2026 · Soutenance du 16 décembre 2026
 
-Équipe : `[À COMPLÉTER : Prénom Nom ×4]`
-Dépôt : `[À COMPLÉTER : https://github.com/<compte>/taskboard]`
-
-> **Brouillon.** Les passages marqués `[À COMPLÉTER]` dépendent de votre déploiement (captures,
-> versions, vécu de l'équipe). Une fois complété, exporter en PDF sous `docs/rapport.pdf`
-> (VS Code + extension « Markdown PDF », ou `pandoc docs/rapport.md -o docs/rapport.pdf`,
-> ou copier dans Word / Google Docs puis « Exporter en PDF »).
+Équipe : Julien Kupfer, Leonard Kassab, Jean-Marc Hedel, Boris Paly
+Dépôt : <https://github.com/BomberDX6/taskboard>
 
 ---
 
@@ -25,7 +20,7 @@ et **résiliente** (aucun Pod n'est indispensable, aucune donnée n'est perdue).
 
 Résultat : l'ensemble se déploie avec `kubectl apply -f k8s/` après la création du Secret, ou en
 une commande avec `scripts/deploy.sh` (ou `deploy.ps1` sous Windows). Les neuf scénarios de recette
-T1 à T9 sont décrits dans le README et commentés en section 7.
+T1 à T9 sont décrits dans le README et leurs résultats sont présentés en section 7.
 
 ## 2. Architecture
 
@@ -183,8 +178,9 @@ de priver les autres (CPU bridé, mémoire : conteneur tué). Total demandé (2 
 
 ## 4. Analyse de vulnérabilités (bonus DOC-7)
 
-Analyse réalisée avec **Trivy 0.77.0** (`scripts/scan-image.sh`), base de vulnérabilités du
-`[À COMPLÉTER : date de votre analyse ; valeurs ci-dessous mesurées le 11/12/2026]`.
+Analyse réalisée avec **Trivy 0.77.0** (`scripts/scan-image.sh`). Les valeurs ci-dessous ont été
+mesurées le 11/12/2026, et les niveaux HIGH et CRITICAL ont été **confirmés à l'identique le
+14/12/2026** lors de la répétition finale (le script n'analyse que ces deux niveaux).
 
 | Image | CRITICAL | HIGH | MEDIUM | Origine |
 |---|---|---|---|---|
@@ -198,10 +194,10 @@ Analyse réalisée avec **Trivy 0.77.0** (`scripts/scan-image.sh`), base de vuln
   npm sert à installer les dépendances, pas à exécuter l'application. C'est l'intérêt concret du
   build multi-étapes au-delà de la taille de l'image.
 - Pour PostgreSQL, toutes les alertes concernent `gosu`, utilisé une seule fois au démarrage pour
-  quitter l'utilisateur root. La faille CRITICAL (CVE-2025-68121) touche la reprise de session TLS
-  du paquet Go `crypto/tls`, que `gosu` n'utilise pas : le risque réel est très faible. La
-  correction viendra d'une nouvelle image officielle ; en production, on suivrait les mises à jour
-  (Renovate / Dependabot) et on reconstruirait régulièrement.
+  quitter l'utilisateur root. La faille CRITICAL (CVE-2025-68121) touche la validation des
+  certificats du paquet Go `crypto/tls`, que `gosu` n'utilise pas : le risque réel est très faible.
+  La correction viendra d'une nouvelle image officielle ; en production, on suivrait les mises à
+  jour (Renovate / Dependabot) et on reconstruirait régulièrement.
 - La CI rejoue l'analyse à chaque push et **échoue** si une vulnérabilité CRITICAL corrigeable
   apparaît dans notre image.
 - L'analyse de configuration (`trivy config`) ne signale rien sur le Dockerfile ni sur le
@@ -211,7 +207,10 @@ Analyse réalisée avec **Trivy 0.77.0** (`scripts/scan-image.sh`), base de vuln
   c'est un faux positif (règle fondée sur le nom des clés ; ce sont des numéros de port). Le mot de
   passe, seule donnée sensible, est bien dans le Secret.
 
-`[À COMPLÉTER : capture de la sortie de scripts/scan-image.sh]`
+**Résultat du 14/12/2026** : `taskboard-web:1.0.0` → 0 HIGH, 0 CRITICAL ;
+`postgres:16.16-alpine` → 26 (25 HIGH, 1 CRITICAL : CVE-2025-68121), toutes dans
+`usr/local/bin/gosu`. Sorties complètes : `docs/securite/trivy-taskboard-web-1.0.0.txt` et
+`docs/securite/trivy-postgres-16.16-alpine.txt`.
 
 ## 5. Protection des secrets en production
 
@@ -244,23 +243,34 @@ Secret n'est jamais versionné. En production, nous ajouterions :
 
 ## 7. Recette
 
+Recette déroulée le **14/12/2026** sur le poste hôte (Windows 11, Docker Desktop, minikube avec
+pilote docker et CNI Calico), sur un **cluster vierge** : `minikube delete --all`, `git clone` du
+dépôt, `minikube start --cni=calico`, puis `deploy.ps1`. Le trafic a été observé en continu avec
+`watch.ps1` (une requête toutes les 0,5 s).
+
 | # | Scénario | Résultat attendu | Résultat obtenu |
 |---|---|---|---|
-| T1 | `kubectl apply -f k8s/` | Tous les Pods Running/Ready < 2 min | `[À COMPLÉTER : durée mesurée]` |
-| T2 | `minikube service web -n taskboard` | Application dans le navigateur | `[À COMPLÉTER]` |
-| T3 | Créer 3 tâches | Listées après rafraîchissement | `[À COMPLÉTER]` |
-| T4 | `kubectl delete pod db-0` | Pod recréé, 3 tâches présentes | `[À COMPLÉTER]` |
-| T5 | Supprimer un Pod web | Remplacé, aucune requête en échec | `[À COMPLÉTER : bilan de watch.sh]` |
-| T6 | `scale statefulset db --replicas=0` | Web 0/1 sans redémarrage, retour à 1/1 | `[À COMPLÉTER]` |
-| T7 | `kubectl get svc` | `db` ClusterIP, aucun NodePort | `[À COMPLÉTER]` |
-| T8 | Recherche de mots de passe | Aucun mot de passe en clair | `[À COMPLÉTER]` |
-| T9 | 1.0.0 → 1.1.0 puis `rollout undo` | Rolling update sans interruption | `[À COMPLÉTER : bilan de watch.sh]` |
+| T1 | `kubectl apply -f k8s/` | Tous les Pods Running/Ready < 2 min | **Conforme** : `db` 1/1 et `web` 2/2 en ~40 s |
+| T2 | `minikube service web -n taskboard` | Application dans le navigateur | **Conforme** : page TaskBoard affichée avec le nom du Pod et la version v1.0.0 |
+| T3 | Créer 3 tâches | Listées après rafraîchissement | **Conforme** : 3 tâches créées par l'API, listées dans l'API et dans la page |
+| T4 | `kubectl delete pod db-0` | Pod recréé, 3 tâches présentes | **Conforme** : `db-0` recréé, même PVC `db-data-db-0` (Bound), toutes les tâches conservées |
+| T5 | Supprimer un Pod web | Remplacé, aucune requête en échec | **Conforme** : Pod remplacé en quelques secondes, aucun échec dans `watch.ps1` |
+| T6 | `scale statefulset db --replicas=0` | Web 0/1 sans redémarrage, retour à 1/1 | **Conforme** : web 0/1 avec RESTARTS 0, retour à 1/1 après `--replicas=1` |
+| T7 | `kubectl get svc` | `db` ClusterIP, aucun NodePort | **Conforme** : `db` et `db-headless` en ClusterIP, seul `web` en NodePort 80:30080 |
+| T8 | Recherche de mots de passe | Aucun mot de passe en clair | **Conforme** : 0 occurrence dans `git log -p --all` et `docker history`, pas de `DB_PASSWORD` dans l'image |
+| T9 | 1.0.0 → 1.1.0 puis `rollout undo` | Rolling update sans interruption | **Conforme** : 1.0.0 → 1.1.0 → 1.0.0, aucun échec dans `watch.ps1` |
 
-Captures de secours (une par scénario) : `[À COMPLÉTER : insérer les captures T1 à T9]`.
+**Bonus vérifiés le même jour :**
+
+- **APP-6** : `watch.ps1` et la page alternent entre les deux Pods web ;
+- **K8S-9** : sous charge (boucle `wget` depuis le cluster), le HPA est monté à 73 % pour une cible
+  de 70 %, et le Deployment est passé de 2 à 4 réplicas ;
+- **SEC-3** : `pg_isready` vers `db:5432` est refusé depuis un Pod sans label (`no response`) et
+  accepté depuis le même Pod avec `tier=web` (`accepting connections`) ;
+- **DB-7** : sondes `pg_isready` actives sur `db-0` ;
+- **DOC-7** : analyse Trivy (section 4).
 
 ## 8. Difficultés rencontrées et résolutions
-
-`[À COMPLÉTER : relire, garder ce qui correspond à votre vécu et ajouter vos propres difficultés]`
 
 | Difficulté | Cause | Résolution |
 |---|---|---|
@@ -272,15 +282,19 @@ Captures de secours (une par scénario) : `[À COMPLÉTER : insérer les capture
 | 22 vulnérabilités HIGH dans l'image | Paquets embarqués par npm dans l'image de base | Suppression de npm dans l'étape finale |
 | Le SQL d'initialisation existe en deux copies | Compose lit un fichier, Kubernetes une ConfigMap | Script de vérification `check-db-init-sync.sh` exécuté par la CI |
 | Scripts cassés sous Windows | Fins de ligne CRLF, encodage | `.gitattributes` (LF partout), scripts PowerShell en ASCII |
+| `minikube start` refusé sur le poste hôte (Hyper-V requiert les droits administrateur) | Ancien cluster créé avec le pilote Hyper-V, incompatible avec le pilote docker | Suppression de la VM Hyper-V en administrateur, puis `minikube delete --all` et cluster recréé avec `--driver=docker` |
+| Pods web en `ImagePullBackOff` lors d'un premier essai | Profil minikube non standard : le script ne charge l'image que pour un contexte `minikube*` | `minikube image load` manuel, puis retour au profil par défaut ; documenté dans le README |
+| Rapports Trivy illisibles générés sous Windows | `Tee-Object` de Windows PowerShell 5.1 écrit en UTF-16 | Rapports régénérés avec `scan-image.sh` sous Git Bash (UTF-8) |
+| `kubectl get hpa,pods -w` refusé | Les versions récentes de kubectl n'acceptent qu'un type de ressource avec `-w` | Commande séparée en `kubectl get hpa -w` dans le README |
 
 ## 9. Répartition du travail
 
 | Membre | Partie | Réalisations |
 |---|---|---|
-| `[Membre 1]` | Initialisation et application | Dépôt GitHub, arborescence, application Node.js, tests, schéma |
-| `[Membre 2]` | Conteneurisation | Dockerfile, `.dockerignore`, Compose, SQL, Trivy, CI |
-| `[Membre 3]` | Kubernetes : données et configuration | Namespace, ConfigMaps, Secret, StatefulSet, PVC, Services |
-| `[Membre 4]` | Kubernetes : application et exposition | Deployment, NodePort, PDB, Ingress, HPA, NetworkPolicy, scripts, README |
+| Julien Kupfer | Initialisation et application | Dépôt GitHub, arborescence, application Node.js, tests, schéma |
+| Leonard Kassab | Conteneurisation | Dockerfile, `.dockerignore`, Compose, SQL, Trivy, CI |
+| Jean-Marc Hedel | Kubernetes : données et configuration | Namespace, ConfigMaps, Secret, StatefulSet, PVC, Services |
+| Boris Paly | Kubernetes : application et exposition | Deployment, NodePort, PDB, Ingress, HPA, NetworkPolicy, scripts, README |
 | Toute l'équipe | Intégration | Déploiement sur cluster vierge, recette, rapport, répétition de la soutenance |
 
 L'historique Git reflète cette répartition (`git shortlog -sn`).
@@ -288,7 +302,8 @@ L'historique Git reflète cette répartition (`git shortlog -sn`).
 ## 10. Conclusion
 
 TaskBoard est désormais livré sous forme d'image Docker versionnée, légère et sans vulnérabilité
-connue, et se déploie de manière reproductible sur un cluster vierge. Les composants sont choisis
+HIGH ou CRITICAL connue, et se déploie de manière reproductible sur un cluster vierge : la
+répétition finale a validé les neuf scénarios de recette et les bonus. Les composants sont choisis
 selon leur nature (Deployment sans état, StatefulSet avec état), la configuration est entièrement
 externalisée, le mot de passe n'existe que dans un Secret, et l'application résiste à la perte de
 n'importe quel Pod comme à une mise à jour. Les principales évolutions vers la production
@@ -297,4 +312,12 @@ opérateur avec sauvegardes, et une chaîne CI/CD publiant les images dans un re
 
 ## Annexe : versions utilisées
 
-`[À COMPLÉTER : coller la sortie de docker version, minikube version, kubectl version]`
+| Outil | Version |
+|---|---|
+| Système du poste hôte | Windows 11 Pro, Docker Desktop (WSL 2) |
+| Docker | client et serveur 28.4.0 |
+| minikube | v1.39.0 (pilote docker, CNI Calico) |
+| kubectl | client v1.37.2 ; cluster Kubernetes v1.37.0 |
+| Git | 2.51.0.windows.1 |
+| Trivy | 0.77.0 (conteneur `aquasec/trivy`) |
+| Images | `node:24.24.0-alpine3.25`, `postgres:16.16-alpine`, `taskboard-web:1.0.0` et `1.1.0` |

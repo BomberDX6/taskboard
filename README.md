@@ -58,7 +58,9 @@ taskboard/
 |-- scripts/                      # déploiement, Secret, image, recette (Bash + PowerShell)
 |-- .github/workflows/ci.yml      # pipeline DevSecOps (tests, build, Trivy, validation k8s)
 |-- docs/
-|   |-- architecture.png
+|   |-- architecture.png, architecture.svg
+|   |-- securite/                 # rapports Trivy (bonus DOC-7)
+|   |-- rapport.md
 |   `-- rapport.pdf
 `-- README.md
 ```
@@ -148,10 +150,12 @@ effacer les données).
 ### Analyse de vulnérabilités (bonus DOC-7)
 
 ```bash
-bash scripts/scan-image.sh 1.0.0        # PowerShell : .\scripts\scan-image.ps1 -Version 1.0.0
+bash scripts/scan-image.sh 1.0.0        # Windows : dans Git Bash, ou "C:\Program Files\Git\bin\bash.exe" scripts/scan-image.sh 1.0.0
 ```
 
 Trivy tourne dans un conteneur (rien à installer) et écrit ses rapports dans `docs/securite/`.
+Sous Windows, préférer la version Bash : `scan-image.ps1` fonctionne, mais Windows PowerShell 5.1
+enregistre les rapports en UTF-16 avec des bordures de tableau illisibles.
 Constat principal : l'image de base `node:24.24.0-alpine3.25` contient des vulnérabilités HIGH
 **dans npm** (paquets `tar`, `glob`, `minimatch`) ; npm étant supprimé de l'étape finale,
 l'image `taskboard-web` n'en contient plus. Analyse détaillée dans le rapport.
@@ -204,20 +208,24 @@ identiques : `bash scripts/check-db-init-sync.sh` le vérifie (lancé aussi par 
 
 | Outil | Version minimale | Version utilisée par l'équipe |
 |---|---|---|
-| Docker (Desktop ou Engine) | 24 | `<à compléter : docker version>` |
-| minikube (cluster recommandé) | 1.33 | `<à compléter : minikube version>` |
-| kubectl (même version mineure que le cluster, à une près) | 1.30 | `<à compléter : kubectl version>` |
-| Git | 2.30 | `<à compléter : git --version>` |
-| Node.js (facultatif, pour lancer les tests hors Docker) | 22 | `<à compléter : node --version>` |
+| Docker (Desktop ou Engine) | 24 | 28.4.0 (Docker Desktop, Windows 11, WSL 2) |
+| minikube (cluster recommandé) | 1.33 | v1.39.0 (pilote docker, CNI calico) |
+| kubectl (même version mineure que le cluster, à une près) | 1.30 | client v1.37.2, cluster v1.37.0 |
+| Git | 2.30 | 2.51.0.windows.1 |
+| Node.js (facultatif, pour lancer les tests hors Docker) | 22 | non requis : tests exécutés dans Docker et dans la CI |
 
 Systèmes testés : Windows 10/11 (Docker Desktop + WSL 2), macOS, Linux. Sous Windows, toutes les
 commandes existent en version **PowerShell** (`scripts/*.ps1`) ; les scripts `.sh` fonctionnent
 aussi dans **Git Bash**.
 
+Sous Windows, utiliser le **pilote docker** de minikube (`minikube start --driver=docker`) et le
+**profil par défaut** `minikube` : les scripts ne chargent automatiquement l'image que dans un
+contexte kubectl nommé `minikube*`.
+
 ## Démarrage rapide
 
 ```bash
-git clone https://github.com/<compte>/taskboard.git
+git clone https://github.com/BomberDX6/taskboard.git
 cd taskboard
 minikube start --cni=calico
 minikube addons enable ingress            # facultatif (bonus Ingress)
@@ -288,6 +296,7 @@ Dans les commandes, `$URL` est l'adresse de l'application :
 - **Windows / macOS** (driver Docker) : lancer `minikube service web -n taskboard --url` dans un
   terminal dédié, **le laisser ouvert**, et copier l'adresse affichée :
   `URL=http://127.0.0.1:<port>` (Bash) ou `$URL = "http://127.0.0.1:<port>"` (PowerShell).
+  Le port change à chaque lancement du tunnel.
 
 Pour visualiser T5 et T9 en direct, lancer dans un autre terminal :
 `bash scripts/watch.sh "$URL"` (PowerShell : `.\scripts\watch.ps1 -Url $URL`). Chaque ligne affiche
@@ -346,7 +355,7 @@ Attendu : le Pod `db-0` est recréé, rattaché au même PVC, et les 3 tâches s
 
 ```bash
 kubectl get pods -n taskboard -l tier=web
-kubectl delete pod <nom-d-un-pod-web> -n taskboard
+kubectl delete pod <nom-d-un-pod-web> -n taskboard   # remplacer par un nom affiché ci-dessus
 kubectl get pods -n taskboard -l tier=web -w
 ```
 
@@ -365,6 +374,7 @@ kubectl get pods -n taskboard -w          # db-0 prêt, puis les Pods web repass
 
 Attendu : les Pods web deviennent « non prêts » (`/readyz` renvoie 503) mais **ne redémarrent pas**,
 car la `livenessProbe` (`/healthz`) ne dépend pas de la base. Ils redeviennent prêts dès le retour de la base.
+Compter une dizaine de secondes avant que la sonde ne détecte l'arrêt de la base.
 
 ### T7 : isolation de la base
 
@@ -393,16 +403,18 @@ docker run --rm -v "$PWD:/src" aquasec/trivy:0.77.0 fs --scanners secret /src
 $PW = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl get secret db-credentials -n taskboard -o jsonpath='{.data.DB_PASSWORD}')))
 (git log -p --all | Select-String -SimpleMatch $PW).Count                     # 0
 (docker history --no-trunc taskboard-web:1.0.0 | Select-String -SimpleMatch $PW).Count   # 0
+docker image inspect -f '{{json .Config.Env}}' taskboard-web:1.0.0          # pas de DB_PASSWORD
 docker run --rm -v "${PWD}:/src" aquasec/trivy:0.77.0 fs --scanners secret /src
 ```
 
 Attendu : aucun mot de passe en clair. Le seul endroit où il existe est le Secret Kubernetes
-(encodé en base64, voir le rapport pour sa protection en production).
+(encodé en base64, voir le rapport pour sa protection en production). Ne jamais afficher `$PW`.
 
 ### T9 : mise à jour progressive et retour arrière
 
 ```bash
 bash scripts/build-image.sh 1.1.0         # PowerShell : .\scripts\build-image.ps1 -Version 1.1.0
+minikube image ls | grep taskboard        # 1.0.0 et 1.1.0 présentes (PowerShell : | Select-String taskboard)
 kubectl annotate deployment/web -n taskboard kubernetes.io/change-cause="Passage en 1.1.0" --overwrite
 kubectl set image deployment/web web=taskboard-web:1.1.0 -n taskboard
 kubectl rollout status deployment/web -n taskboard
@@ -459,12 +471,16 @@ Test : `curl http://taskboard.local/healthz` et `curl -k https://taskboard.local
 ```bash
 minikube addons enable metrics-server
 kubectl get hpa -n taskboard              # TARGETS passe de <unknown> à x%/70% après ~1 min
-# Générer de la charge depuis le cluster :
+# Générer de la charge depuis le cluster (la commande reste silencieuse, c'est normal) :
 kubectl run charge -n taskboard --rm -i --restart=Never --image=busybox:1.37 -- \
   /bin/sh -c "while true; do wget -q -O /dev/null http://web/api/tasks; done"
 # Dans un autre terminal :
-kubectl get hpa,pods -n taskboard -w      # jusqu'à 5 Pods web, puis retour à 2 après l'arrêt (Ctrl+C)
+kubectl get hpa -n taskboard -w           # REPLICAS monte jusqu'à 5, puis revient à 2 après l'arrêt (Ctrl+C)
+kubectl get pods -n taskboard -l tier=web # Pods web supplémentaires
 ```
+
+(`kubectl get hpa,pods -w` n'est plus accepté par les versions récentes de kubectl : un seul type
+de ressource par commande avec `-w`.)
 
 ### NetworkPolicy (SEC-3)
 
@@ -510,14 +526,16 @@ kubectl run np-test -n taskboard --rm -i --restart=Never --image=postgres:16.16-
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| Pod web `ErrImagePull` / `ImagePullBackOff` | Image absente du cluster | `minikube image load taskboard-web:1.0.0` puis `kubectl rollout restart deployment/web -n taskboard` |
+| Pod web `ErrImagePull` / `ImagePullBackOff` | Image absente du cluster (par exemple profil minikube autre que `minikube`) | `minikube image load taskboard-web:1.0.0` puis `kubectl rollout restart deployment/web -n taskboard` |
 | Pod `CreateContainerConfigError` | Secret `db-credentials` absent | `bash scripts/create-secret.sh` (les Pods redémarrent seuls) |
 | Pods web `0/1`, logs `password authentication failed` | Secret modifié après l'initialisation de la base | Repartir d'une base vide : `kubectl delete statefulset db -n taskboard`, `kubectl delete pvc db-data-db-0 -n taskboard`, puis `kubectl apply -f k8s/` |
 | Pods bloqués en `ContainerCreating` | Plugin réseau Calico pas encore prêt | `kubectl get pods -n kube-system` et attendre `calico-node` Running |
 | `failed calling webhook "validate.nginx.ingress.kubernetes.io"` | Contrôleur Ingress pas encore démarré | `kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx` puis relancer `kubectl apply -f k8s/` |
-| HPA `<unknown>` | metrics-server absent | `minikube addons enable metrics-server` |
+| HPA `<unknown>` | metrics-server absent ou pas encore prêt | `minikube addons enable metrics-server`, attendre 1 minute |
 | NetworkPolicy sans effet | Cluster créé sans Calico | `minikube delete` puis `minikube start --cni=calico` |
 | `minikube service` n'ouvre rien (Windows/macOS) | Tunnel du driver Docker | Garder le terminal ouvert, ou utiliser l'URL affichée par `--url` |
+| `PROVIDER_HYPERV_NOT_RUNNING` ou `GUEST_DRIVER_MISMATCH` (Windows) | Ancien cluster créé avec le pilote Hyper-V | PowerShell administrateur : `Stop-VM -Name minikube -TurnOff -Force`, `Remove-VM -Name minikube -Force`, `minikube delete --all`, puis `minikube start --driver=docker --cni=calico` |
+| Rapports Trivy illisibles (`Ôöé`) sous Windows | Windows PowerShell 5.1 écrit en UTF-16 | Relancer `scan-image.sh` dans Git Bash |
 | PowerShell refuse les scripts | Politique d'exécution | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` |
 | Avertissement de version kubectl | kubectl trop éloigné du cluster | Utiliser `minikube kubectl -- <commande>` |
 
@@ -537,8 +555,8 @@ minikube delete                           # supprime le cluster lui-même
 
 | Partie | Membre | Contenu |
 |---|---|---|
-| 1. Initialisation et application | Membre 1 : `<Prénom Nom>` | Dépôt GitHub, arborescence, application Node.js (APP-1 à APP-6), tests, schéma d'architecture |
-| 2. Conteneurisation | Membre 2 : `<Prénom Nom>` | Dockerfile multi-étapes, `.dockerignore`, Compose, SQL d'initialisation, Trivy, CI (DOC-1 à DOC-7) |
-| 3. Kubernetes : données et configuration | Membre 3 : `<Prénom Nom>` | Namespace, ConfigMaps, modèle de Secret, StatefulSet PostgreSQL, PVC, Services (DB-1 à DB-7, SEC-1) |
-| 4. Kubernetes : application et exposition | Membre 4 : `<Prénom Nom>` | Deployment web, NodePort, PDB, Ingress, HPA, NetworkPolicy, scripts de déploiement, README, rapport (K8S-1 à K8S-9, SEC-2, SEC-3) |
-| 5. Intégration et soutenance | Toute l'équipe (poste hôte) | Déploiement sur cluster vierge, recette T1 à T9, captures, rapport PDF |
+| 1. Initialisation et application | Membre 1 : Julien Kupfer | Dépôt GitHub, arborescence, application Node.js (APP-1 à APP-6), tests, schéma d'architecture |
+| 2. Conteneurisation | Membre 2 : Leonard Kassab | Dockerfile multi-étapes, `.dockerignore`, Compose, SQL d'initialisation, Trivy, CI (DOC-1 à DOC-7) |
+| 3. Kubernetes : données et configuration | Membre 3 : Jean-Marc Hedel | Namespace, ConfigMaps, modèle de Secret, StatefulSet PostgreSQL, PVC, Services (DB-1 à DB-7, SEC-1) |
+| 4. Kubernetes : application et exposition | Membre 4 : Boris Paly | Deployment web, NodePort, PDB, Ingress, HPA, NetworkPolicy, scripts de déploiement, README, rapport (K8S-1 à K8S-9, SEC-2, SEC-3) |
+| 5. Intégration et soutenance | Toute l'équipe | Déploiement sur cluster vierge, recette T1 à T9, rapport PDF |
