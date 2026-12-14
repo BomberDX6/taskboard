@@ -1,0 +1,19 @@
+# =============================================================================
+# PodDisruptionBudget (résilience) : lors d'une maintenance volontaire
+# (kubectl drain d'un nœud, mise à jour du cluster), Kubernetes garde toujours
+# au moins 1 Pod web disponible.
+# =============================================================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: taskboard
+      tier: web
