@@ -11,15 +11,6 @@ Ce que le déploiement démontre :
 - on peut supprimer **n'importe quel Pod** : l'application revient seule et **aucune donnée n'est perdue** ;
 - **aucun mot de passe** n'apparaît en clair dans le code, dans Git ou dans les images Docker.
 
-## Avancement du projet
-
-| Partie | Contenu | État |
-|---|---|---|
-| 1 | Initialisation du dépôt et application | terminée |
-| 2 | Conteneurisation (Docker, Compose, CI) | terminée |
-| 3 | Kubernetes : base de données et configuration | terminée |
-| 4 | Kubernetes : application web, exposition, sécurité, recette | à venir |
-
 ## Architecture
 
 ![Architecture TaskBoard](docs/architecture.png)
@@ -182,6 +173,12 @@ Kubernetes avec kubeconform.
 | `12-db-init-configmap.yaml` | ConfigMap `db-init` : script SQL monté dans `/docker-entrypoint-initdb.d` | DB-5 |
 | `20-db-statefulset.yaml` | StatefulSet PostgreSQL 16 + volumeClaimTemplate 1 Gi, sondes `pg_isready` | DB-1, 2, 4, 7 |
 | `21-db-service.yaml` | Service ClusterIP `db` + Service headless `db-headless` | DB-6 |
+| `30-web-deployment.yaml` | Deployment web, 2 réplicas, sondes, ressources, securityContext | K8S-2 à 5, SEC-2 |
+| `31-web-service.yaml` | Service NodePort `web` (30080) | K8S-6 |
+| `32-web-pdb.yaml` | PodDisruptionBudget (au moins 1 Pod web disponible) | résilience |
+| `40-ingress.yaml` | Ingress NGINX `taskboard.local`, HTTP + HTTPS | bonus K8S-8 |
+| `50-web-hpa.yaml` | HorizontalPodAutoscaler 2 à 5 Pods | bonus K8S-9 |
+| `60-networkpolicy.yaml` | NetworkPolicy : refus par défaut, 5432 réservé à `tier: web` | bonus SEC-3 |
 
 Tous les objets portent les labels `app: taskboard` et `tier: web` ou `tier: db` (K8S-1).
 
@@ -203,16 +200,337 @@ bash scripts/create-secret.sh           # PowerShell : .\scripts\create-secret.p
 `db/init/01-schema.sql` (Docker Compose) et la ConfigMap `db-init` (Kubernetes) doivent rester
 identiques : `bash scripts/check-db-init-sync.sh` le vérifie (lancé aussi par la CI).
 
-### Tester la base seule sur Kubernetes
+## Prérequis et versions
+
+| Outil | Version minimale | Version utilisée par l'équipe |
+|---|---|---|
+| Docker (Desktop ou Engine) | 24 | `<à compléter : docker version>` |
+| minikube (cluster recommandé) | 1.33 | `<à compléter : minikube version>` |
+| kubectl (même version mineure que le cluster, à une près) | 1.30 | `<à compléter : kubectl version>` |
+| Git | 2.30 | `<à compléter : git --version>` |
+| Node.js (facultatif, pour lancer les tests hors Docker) | 22 | `<à compléter : node --version>` |
+
+Systèmes testés : Windows 10/11 (Docker Desktop + WSL 2), macOS, Linux. Sous Windows, toutes les
+commandes existent en version **PowerShell** (`scripts/*.ps1`) ; les scripts `.sh` fonctionnent
+aussi dans **Git Bash**.
+
+## Démarrage rapide
+
+```bash
+git clone https://github.com/<compte>/taskboard.git
+cd taskboard
+minikube start --cni=calico
+minikube addons enable ingress            # facultatif (bonus Ingress)
+minikube addons enable metrics-server     # facultatif (bonus HPA)
+bash scripts/deploy.sh                    # PowerShell : .\scripts\deploy.ps1
+minikube service web -n taskboard         # ouvre l'application dans le navigateur
+```
+
+`deploy.sh` enchaîne exactement les étapes décrites ci-dessous ; chacune peut aussi être faite à la main.
+
+## Déploiement pas à pas
+
+### 1. Démarrer le cluster
 
 ```bash
 minikube start --cni=calico
+kubectl get nodes                         # STATUS Ready
+kubectl get pods -n kube-system           # attendre que calico-node soit Running
+```
+
+`--cni=calico` installe un plugin réseau qui applique les NetworkPolicy (bonus SEC-3). Un cluster
+déjà créé sans cette option n'en change pas : `minikube delete` puis relancer la commande.
+
+### 2. Construire l'image et la charger dans le cluster
+
+```bash
+docker build -t taskboard-web:1.0.0 app/
+minikube image load taskboard-web:1.0.0
+minikube image ls | grep taskboard        # PowerShell : minikube image ls | Select-String taskboard
+```
+
+(équivalent : `bash scripts/build-image.sh 1.0.0`). Le Deployment utilise
+`imagePullPolicy: IfNotPresent` : l'image chargée est utilisée telle quelle, sans registre.
+
+### 3. Créer le namespace et le Secret
+
+```bash
 kubectl apply -f k8s/00-namespace.yaml
-bash scripts/create-secret.sh
+kubectl create secret generic db-credentials -n taskboard --from-literal=DB_PASSWORD='<mot-de-passe-fort>'
+```
+
+(équivalent avec un mot de passe aléatoire : `bash scripts/create-secret.sh`). Le mot de passe est
+fixé **au premier démarrage** de la base : le changer ensuite impose de repartir d'un volume vide
+(voir Dépannage).
+
+### 4. Déployer
+
+```bash
 kubectl apply -f k8s/
+kubectl get all -n taskboard
 kubectl rollout status statefulset/db -n taskboard
-kubectl exec -n taskboard db-0 -- psql -U taskboard -d taskboard -c 'SELECT * FROM taches;'
-kubectl get svc,pvc -n taskboard        # db : ClusterIP, aucun NodePort ; PVC Bound
+kubectl rollout status deployment/web -n taskboard
+```
+
+### 5. Accéder à l'application
+
+| Méthode | Commande / adresse |
+|---|---|
+| minikube (tous systèmes) | `minikube service web -n taskboard` (sous Windows/macOS, laisser ce terminal ouvert) |
+| NodePort direct (Linux) | `http://$(minikube ip):30080` |
+| Ingress (bonus) | `http://taskboard.local` et `https://taskboard.local` (voir section Bonus) |
+
+## Recette : scénarios T1 à T9
+
+Dans les commandes, `$URL` est l'adresse de l'application :
+
+- **Linux** : `URL=$(minikube service web -n taskboard --url)`
+- **Windows / macOS** (driver Docker) : lancer `minikube service web -n taskboard --url` dans un
+  terminal dédié, **le laisser ouvert**, et copier l'adresse affichée :
+  `URL=http://127.0.0.1:<port>` (Bash) ou `$URL = "http://127.0.0.1:<port>"` (PowerShell).
+
+Pour visualiser T5 et T9 en direct, lancer dans un autre terminal :
+`bash scripts/watch.sh "$URL"` (PowerShell : `.\scripts\watch.ps1 -Url $URL`). Chaque ligne affiche
+le Pod qui a répondu et sa version ; Ctrl+C donne le bilan des requêtes réussies / en échec.
+
+### T1 : déploiement complet
+
+```bash
+kubectl apply -f k8s/
+kubectl get all -n taskboard
+kubectl wait --for=condition=Ready pods --all -n taskboard --timeout=120s
+```
+
+Attendu : `db-0` et les 2 Pods `web-...` sont `Running` et `1/1` en moins de 2 minutes.
+
+### T2 : accès externe
+
+```bash
+minikube service web -n taskboard
+```
+
+Attendu : le navigateur s'ouvre, la liste des tâches s'affiche avec le nom du Pod en haut de page.
+
+### T3 : écriture et lecture
+
+Créer 3 tâches dans l'interface, ou :
+
+```bash
+for t in "Tache 1" "Tache 2" "Tache 3"; do
+  curl -s -X POST "$URL/api/tasks" -H "Content-Type: application/json" -d "{\"titre\":\"$t\"}"; echo
+done
+curl -s "$URL/api/tasks"
+```
+
+```powershell
+"Tache 1","Tache 2","Tache 3" | ForEach-Object {
+  Invoke-RestMethod -Method Post -Uri "$URL/api/tasks" -ContentType "application/json" -Body (@{ titre = $_ } | ConvertTo-Json)
+}
+Invoke-RestMethod "$URL/api/tasks" | Format-Table
+```
+
+Attendu : les tâches sont listées après un rafraîchissement.
+
+### T4 : persistance
+
+```bash
+kubectl delete pod db-0 -n taskboard
+kubectl get pods -n taskboard -w          # db-0 est recréé (Ctrl+C pour quitter)
+kubectl get pvc -n taskboard              # toujours le même PVC db-data-db-0, Bound
+curl -s "$URL/api/tasks"                  # PowerShell : Invoke-RestMethod "$URL/api/tasks"
+```
+
+Attendu : le Pod `db-0` est recréé, rattaché au même PVC, et les 3 tâches sont toujours là.
+
+### T5 : auto-réparation
+
+```bash
+kubectl get pods -n taskboard -l tier=web
+kubectl delete pod <nom-d-un-pod-web> -n taskboard
+kubectl get pods -n taskboard -l tier=web -w
+```
+
+Attendu : un nouveau Pod remplace celui supprimé ; `watch.sh` ne montre **aucun échec**, le second
+réplica répond pendant ce temps (le `preStop` de 5 s laisse le Service retirer le Pod avant son arrêt).
+
+### T6 : readiness
+
+```bash
+kubectl scale statefulset db --replicas=0 -n taskboard
+kubectl get pods -n taskboard -w          # web : READY 0/1, RESTARTS reste à 0
+kubectl describe pod -n taskboard -l tier=web | grep -i readiness   # PowerShell : | Select-String -Pattern readiness
+kubectl scale statefulset db --replicas=1 -n taskboard
+kubectl get pods -n taskboard -w          # db-0 prêt, puis les Pods web repassent à 1/1
+```
+
+Attendu : les Pods web deviennent « non prêts » (`/readyz` renvoie 503) mais **ne redémarrent pas**,
+car la `livenessProbe` (`/healthz`) ne dépend pas de la base. Ils redeviennent prêts dès le retour de la base.
+
+### T7 : isolation de la base
+
+```bash
+kubectl get svc -n taskboard
+```
+
+Attendu : `db` est de type `ClusterIP` (et `db-headless` sans IP), **aucun NodePort** ;
+seul `web` est de type `NodePort` (`80:30080`).
+
+### T8 : secrets
+
+```bash
+# Aucune valeur de mot de passe dans le dépôt : seulement des noms de variables
+git grep -n -i "password"
+# Recherche de la VRAIE valeur du mot de passe dans Git et dans l'image
+PW=$(kubectl get secret db-credentials -n taskboard -o jsonpath='{.data.DB_PASSWORD}' | base64 -d)
+git grep -c -F "$PW"; git log -p --all | grep -c -F "$PW"      # 0 occurrence
+docker history --no-trunc taskboard-web:1.0.0 | grep -c -i -e password -e "$PW"   # 0
+docker image inspect -f '{{json .Config.Env}}' taskboard-web:1.0.0              # pas de DB_PASSWORD
+# Analyse automatique des secrets du dépôt
+docker run --rm -v "$PWD:/src" aquasec/trivy:0.77.0 fs --scanners secret /src
+```
+
+```powershell
+$PW = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl get secret db-credentials -n taskboard -o jsonpath='{.data.DB_PASSWORD}')))
+(git log -p --all | Select-String -SimpleMatch $PW).Count                     # 0
+(docker history --no-trunc taskboard-web:1.0.0 | Select-String -SimpleMatch $PW).Count   # 0
+docker run --rm -v "${PWD}:/src" aquasec/trivy:0.77.0 fs --scanners secret /src
+```
+
+Attendu : aucun mot de passe en clair. Le seul endroit où il existe est le Secret Kubernetes
+(encodé en base64, voir le rapport pour sa protection en production).
+
+### T9 : mise à jour progressive et retour arrière
+
+```bash
+bash scripts/build-image.sh 1.1.0         # PowerShell : .\scripts\build-image.ps1 -Version 1.1.0
+kubectl annotate deployment/web -n taskboard kubernetes.io/change-cause="Passage en 1.1.0" --overwrite
+kubectl set image deployment/web web=taskboard-web:1.1.0 -n taskboard
+kubectl rollout status deployment/web -n taskboard
+kubectl rollout history deployment/web -n taskboard
+kubectl rollout undo deployment/web -n taskboard
+kubectl rollout status deployment/web -n taskboard
+```
+
+Attendu : `watch.sh` montre la version passer de 1.0.0 à 1.1.0 Pod par Pod **sans aucun échec**
+(stratégie `RollingUpdate` avec `maxUnavailable: 0`), puis revenir en 1.0.0 avec `rollout undo`.
+La page d'accueil affiche aussi la version.
+
+## Bonus
+
+| Bonus | Démonstration |
+|---|---|
+| **APP-6** nom du Pod | Rafraîchir la page : le nom du Pod change (chaque chargement ouvre une nouvelle connexion). Ou `scripts/watch.sh`. |
+| **DOC-7** Trivy | `bash scripts/scan-image.sh` : rapports dans `docs/securite/`, commentés dans le rapport. |
+| **DB-7** readiness base | `kubectl describe pod db-0 -n taskboard` : sonde `pg_isready`. |
+| **K8S-8** Ingress HTTPS | Voir ci-dessous. |
+| **K8S-9** HPA | Voir ci-dessous. |
+| **SEC-3** NetworkPolicy | Voir ci-dessous. |
+
+### Ingress (K8S-8)
+
+```bash
+minikube addons enable ingress
+kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx
+kubectl apply -f k8s/40-ingress.yaml      # déjà fait par kubectl apply -f k8s/
+```
+
+Le certificat auto-signé est créé par `deploy.sh` dans le Secret TLS `taskboard-tls`. À la main :
+
+```bash
+openssl req -x509 -nodes -newkey rsa:2048 -days 365 -subj "/CN=taskboard.local" \
+  -addext "subjectAltName=DNS:taskboard.local" -keyout tls.key -out tls.crt
+kubectl create secret tls taskboard-tls -n taskboard --cert=tls.crt --key=tls.key
+rm tls.key tls.crt                        # la clé privée ne doit pas rester sur le disque
+```
+
+Résolution du nom `taskboard.local` :
+
+| Système | Commande | Ligne du fichier hosts |
+|---|---|---|
+| Linux | `echo "$(minikube ip) taskboard.local" \| sudo tee -a /etc/hosts` | `<minikube ip> taskboard.local` |
+| macOS | `minikube tunnel` (terminal laissé ouvert) + éditer `/etc/hosts` avec `sudo` | `127.0.0.1 taskboard.local` |
+| Windows | `minikube tunnel` (terminal administrateur laissé ouvert) + éditer `C:\Windows\System32\drivers\etc\hosts` en administrateur | `127.0.0.1 taskboard.local` |
+
+Test : `curl http://taskboard.local/healthz` et `curl -k https://taskboard.local/healthz`
+(`-k` : certificat auto-signé).
+
+### Autoscaling (K8S-9)
+
+```bash
+minikube addons enable metrics-server
+kubectl get hpa -n taskboard              # TARGETS passe de <unknown> à x%/70% après ~1 min
+# Générer de la charge depuis le cluster :
+kubectl run charge -n taskboard --rm -i --restart=Never --image=busybox:1.37 -- \
+  /bin/sh -c "while true; do wget -q -O /dev/null http://web/api/tasks; done"
+# Dans un autre terminal :
+kubectl get hpa,pods -n taskboard -w      # jusqu'à 5 Pods web, puis retour à 2 après l'arrêt (Ctrl+C)
+```
+
+### NetworkPolicy (SEC-3)
+
+Nécessite `minikube start --cni=calico`. Un Pod **sans** le label `tier: web` ne peut pas joindre la
+base ; le même Pod **avec** le label le peut :
+
+```bash
+kubectl run np-test -n taskboard --rm -i --restart=Never --image=postgres:16.16-alpine \
+  --command -- pg_isready -h db -p 5432 -t 5
+# -> db:5432 - no response
+kubectl run np-test -n taskboard --rm -i --restart=Never --image=postgres:16.16-alpine \
+  --labels=tier=web --command -- pg_isready -h db -p 5432 -t 5
+# -> db:5432 - accepting connections
+```
+
+(Sous PowerShell, remplacer le `\` de fin de ligne par un accent grave `` ` `` ou tout écrire sur une ligne.)
+
+## Sécurité : récapitulatif
+
+- **Secrets** : mot de passe uniquement dans le Secret `db-credentials`, créé hors Git ; modèle commenté ; `.env` et clés ignorés par Git et par Docker ; vérifié par T8 et par la CI.
+- **Image** : base officielle figée, multi-étapes, sans npm ni dépendances de dev, `npm ci --ignore-scripts`, utilisateur non-root, code en lecture seule, analysée par Trivy.
+- **Conteneur web** : `runAsNonRoot`, `allowPrivilegeEscalation: false`, système de fichiers racine en lecture seule, toutes les capabilities retirées, profil seccomp `RuntimeDefault`, pas de jeton d'API Kubernetes monté.
+- **Conteneur base** : `allowPrivilegeEscalation: false`, racine en lecture seule, capabilities réduites aux 5 utilisées au démarrage par l'image officielle, processus PostgreSQL exécuté en utilisateur `postgres`.
+- **Réseau** : base en ClusterIP sans NodePort ; NetworkPolicy « refus par défaut » et port 5432 réservé aux Pods web.
+- **Namespace** : Pod Security Admission au niveau `baseline` (Pods privilégiés, `hostPath`, `hostNetwork` refusés).
+- **Code** : SQL paramétré, validation des entrées, en-têtes de sécurité, pas de fuite d'erreurs internes.
+
+## Adapter à un autre environnement (cloud, production)
+
+| Paramètre | Local (ce dépôt) | Production / cloud |
+|---|---|---|
+| Image | `minikube image load` | Registre (GHCR, Docker Hub, ECR...) avec tag immuable ou digest, `imagePullSecrets` si privé |
+| Exposition | NodePort 30080, Ingress auto-signé | Ingress ou Service `LoadBalancer`, vrai certificat (cert-manager + Let's Encrypt) |
+| Stockage | StorageClass par défaut de minikube (hostPath) | StorageClass du fournisseur (`storageClassName`), taille adaptée, sauvegardes |
+| Base de données | PostgreSQL 1 réplica dans le cluster | Base managée (RDS, Cloud SQL...) ou opérateur (CloudNativePG) avec réplication et sauvegardes |
+| Secrets | `kubectl create secret` | Chiffrement d'etcd au repos, Sealed Secrets, External Secrets + Vault / gestionnaire du cloud |
+| Ressources | requests/limits de démonstration | Ajustées d'après les métriques réelles (Prometheus) |
+| Disponibilité | 1 nœud | Plusieurs nœuds / zones, `topologySpreadConstraints`, HPA |
+| Sécurité | PSA `baseline` | PSA `restricted`, NetworkPolicy en sortie (egress), scans bloquants dans la CI |
+| Variantes | Un seul jeu de manifestes | Overlays Kustomize ou chart Helm dev / prod |
+
+## Dépannage
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| Pod web `ErrImagePull` / `ImagePullBackOff` | Image absente du cluster | `minikube image load taskboard-web:1.0.0` puis `kubectl rollout restart deployment/web -n taskboard` |
+| Pod `CreateContainerConfigError` | Secret `db-credentials` absent | `bash scripts/create-secret.sh` (les Pods redémarrent seuls) |
+| Pods web `0/1`, logs `password authentication failed` | Secret modifié après l'initialisation de la base | Repartir d'une base vide : `kubectl delete statefulset db -n taskboard`, `kubectl delete pvc db-data-db-0 -n taskboard`, puis `kubectl apply -f k8s/` |
+| Pods bloqués en `ContainerCreating` | Plugin réseau Calico pas encore prêt | `kubectl get pods -n kube-system` et attendre `calico-node` Running |
+| `failed calling webhook "validate.nginx.ingress.kubernetes.io"` | Contrôleur Ingress pas encore démarré | `kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx` puis relancer `kubectl apply -f k8s/` |
+| HPA `<unknown>` | metrics-server absent | `minikube addons enable metrics-server` |
+| NetworkPolicy sans effet | Cluster créé sans Calico | `minikube delete` puis `minikube start --cni=calico` |
+| `minikube service` n'ouvre rien (Windows/macOS) | Tunnel du driver Docker | Garder le terminal ouvert, ou utiliser l'URL affichée par `--url` |
+| PowerShell refuse les scripts | Politique d'exécution | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` |
+| Avertissement de version kubectl | kubectl trop éloigné du cluster | Utiliser `minikube kubectl -- <commande>` |
+
+Commandes utiles : `kubectl logs -n taskboard -l tier=web --tail=50`,
+`kubectl describe pod <nom> -n taskboard`, `kubectl get events -n taskboard --sort-by=.lastTimestamp`.
+
+## Nettoyage
+
+```bash
+kubectl delete namespace taskboard        # supprime TOUT, données (PVC) comprises
+# ou : bash scripts/cleanup.sh            (PowerShell : .\scripts\cleanup.ps1)
+docker compose down -v                    # si l'environnement Compose a été lancé
+minikube delete                           # supprime le cluster lui-même
 ```
 
 ## Équipe et répartition du travail
