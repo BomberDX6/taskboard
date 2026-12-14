@@ -1,0 +1,116 @@
+# =============================================================================
+# Application web : Deployment à 2 réplicas (K8S-2 à K8S-5, SEC-2)
+#
+# Composant SANS état : les réplicas sont interchangeables. Si un Pod meurt,
+# le ReplicaSet en recrée un autre automatiquement (T5) pendant que le
+# second réplica continue de répondre.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+  annotations:
+    # Affiché par "kubectl rollout history" (T9)
+    kubernetes.io/change-cause: "Version initiale taskboard-web:1.0.0"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: taskboard
+      tier: web
+  # Mise à jour progressive sans interruption (T9) : un Pod de la nouvelle
+  # version doit être PRÊT avant qu'un ancien soit arrêté.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: taskboard
+        tier: web
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          # Image versionnée, chargée dans le cluster (minikube image load) : DOC-5
+          image: taskboard-web:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          # Configuration externalisée (K8S-3)
+          envFrom:
+            - configMapRef:
+                name: web-config        # DB_HOST=db, DB_PORT, DB_NAME, DB_USER, APP_PORT
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: DB_PASSWORD
+          # Sondes de santé (K8S-4)
+          # liveness  : le processus répond ? sinon redémarrage du conteneur.
+          #             /healthz n'interroge PAS la base : une panne de la base ne
+          #             provoque pas de redémarrages en boucle (T6).
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # readiness : la base répond ? sinon le Pod est retiré du Service
+          #             (0/1, plus de trafic) mais n'est pas redémarré.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          # Laisse le temps au Service de retirer le Pod de ses endpoints avant
+          # l'arrêt : aucune requête perdue pendant un rolling update.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          # Ressources (K8S-5) : requests = réservé pour l'ordonnancement,
+          # limits = plafond (CPU bridé au-delà, conteneur tué si mémoire dépassée).
+          resources:
+            requests:
+              cpu: 100m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          # Durcissement du conteneur (SEC-2)
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Seul espace inscriptible (système de fichiers racine en lecture seule)
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
